@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0C2326">
+<title>Velocímetro GPS</title>
+<style>
+:root{--bg:#0C2326;--dial:#123237;--ink:#E8F1EC;--mute:#7FA3A0;--needle:#F4D35E;--warn:#F2A65A;--bad:#FF8A7A;--line:#25484D}
+body.over{--needle:#FF5A4A}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;display:flex;justify-content:center;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+main{width:100%;max-width:440px;padding:14px 0 24px}
+h1{font-size:1.05rem;font-weight:600;margin:0 0 10px;color:var(--mute);letter-spacing:.02em}
+#status{min-height:2.7em;font-size:.92rem;line-height:1.35;padding:8px 12px;border-left:3px solid var(--mute);background:var(--dial);border-radius:0 6px 6px 0}
+#status.ok{border-color:#7BD9A5}
+#status.warn{border-color:var(--warn)}
+#status.bad{border-color:var(--bad)}
+.gauge{position:relative;margin:10px auto 0;width:100%}
+svg{display:block;width:100%;height:auto}
+.track{fill:none;stroke:var(--line);stroke-width:10;stroke-linecap:round}
+.fill{fill:none;stroke:var(--needle);stroke-width:10;stroke-linecap:round;opacity:.4}
+.tick{stroke:var(--mute);stroke-width:1.5}
+.tick.major{stroke:var(--ink);stroke-width:2.5}
+.lbl{fill:var(--ink);font-size:12px;text-anchor:middle;dominant-baseline:middle;font-variant-numeric:tabular-nums}
+#needle line{stroke:var(--needle);stroke-width:4;stroke-linecap:round}
+#needle circle{fill:var(--needle)}
+.readout{position:absolute;left:0;right:0;bottom:6%;text-align:center}
+#num{font-size:4.6rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+body.over #num{color:var(--bad)}
+#unitBtn{margin-top:4px;background:none;border:1px solid var(--mute);color:var(--ink);font:inherit;font-size:1rem;padding:6px 16px;border-radius:999px;min-height:40px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0}
+.stats div{padding:9px 4px;border-top:1px solid var(--line);text-align:center}
+.stats b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.stats span{font-size:.74rem;color:var(--mute)}
+.row{display:flex;gap:10px;margin-bottom:10px}
+button{font:inherit;color:var(--ink)}
+.row button{flex:1;min-height:50px;font-size:1rem;font-weight:600;border-radius:10px;border:1px solid var(--mute);background:none}
+#go{background:var(--needle);border-color:var(--needle);color:#0C2326}
+#go.on{background:none;color:var(--ink);border-color:var(--bad)}
+.row.small button{min-height:44px;font-size:.92rem;font-weight:500}
+button:focus-visible{outline:3px solid var(--needle);outline-offset:2px}
+button:active{opacity:.8}
+.panel{position:fixed;inset:0;background:var(--bg);padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);overflow:auto;display:none;z-index:10}
+.panel.open{display:block}
+.wrap{max-width:440px;margin:0 auto;padding:14px 0 30px}
+.wrap h2{font-size:1.2rem;margin:0 0 12px}
+.trip{border-top:1px solid var(--line);padding:12px 0}
+.trip b{display:block;margin-bottom:2px}
+.trip .meta{font-size:.85rem;color:var(--mute);margin-bottom:8px}
+.trip button{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--mute);background:none;margin-right:8px}
+.muted{color:var(--mute);font-size:.9rem;line-height:1.4}
+label{display:block;margin:14px 0 6px}
+input[type=number]{width:100%;font:inherit;font-size:1.3rem;padding:10px 12px;border-radius:8px;border:1px solid var(--mute);background:var(--dial);color:var(--ink);-webkit-user-select:text;user-select:text}
+#hud{position:fixed;inset:0;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;z-index:20}
+#hud.open{display:flex}
+#hudBox{transform:scaleX(-1);text-align:center}
+#hudNum{font-size:min(46vw,58vh);font-weight:700;line-height:1;color:var(--needle);font-variant-numeric:tabular-nums}
+#hudUnit{font-size:min(9vw,10vh);color:var(--mute)}
+body.over #hudNum{color:#FF5A4A}
+#hudHint{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));font-size:.8rem;color:#555;transform:scaleX(-1)}
+
+main{padding-bottom:96px}
+.panel{z-index:30}
+#hud{z-index:40}
+#nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--dial);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:15}
+#nav button{flex:1;min-height:54px;background:none;border:0;font-size:.8rem;color:var(--mute)}
+#nav button.on{color:var(--needle);font-weight:700}
+.view{position:fixed;inset:0;bottom:calc(54px + env(safe-area-inset-bottom));background:var(--bg);padding:env(safe-area-inset-top) 16px 0;overflow:auto;display:none;z-index:10}
+.view.open{display:block}
+.view .wrap{padding-bottom:30px}
+.view h3{font-size:1rem;margin:20px 0 4px;color:var(--mute);font-weight:600}
+.ring{position:relative;width:220px;margin:8px auto}
+.ring svg{width:100%}
+.rt{fill:none;stroke:var(--line);stroke-width:14}
+.rf{fill:none;stroke:var(--needle);stroke-width:14;stroke-linecap:round}
+.rc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#stNum{font-size:3rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.rc span{font-size:.8rem;color:var(--mute);margin-top:4px}
+select{width:100%;font:inherit;font-size:1.1rem;padding:10px 12px;border-radius:8px;border:1px solid var(--mute);background:var(--dial);color:var(--ink)}
+label.chk{display:flex;gap:12px;align-items:center;margin:14px 0}
+label.chk input{width:22px;height:22px;accent-color:var(--needle)}
+.trip button.pri{border-color:var(--needle);color:var(--needle)}
+.chartbox{background:var(--dial);border-radius:10px;padding:8px;margin:8px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>Velocímetro GPS</h1>
+  <div id="status" role="status" aria-live="polite">Toca Iniciar y acepta el permiso de ubicación.</div>
+
+  <div class="gauge">
+    <svg viewBox="0 0 300 260" aria-hidden="true">
+      <path id="track" class="track"/>
+      <path id="fill" class="fill" pathLength="100" stroke-dasharray="0 100"/>
+      <g id="ticks"></g>
+      <g id="needle"><line x1="150" y1="150" x2="150" y2="48"/><circle cx="150" cy="150" r="7"/></g>
+    </svg>
+    <div class="readout">
+      <div id="num" aria-label="Velocidad actual">0</div>
+      <button id="unitBtn" type="button" aria-label="Cambiar unidad">km/h</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div><b id="max">0</b><span>Máxima</span></div>
+    <div><b id="avg">0</b><span>Promedio en mov.</span></div>
+    <div><b id="dist">0.00</b><span id="distU">km</span></div>
+    <div><b id="tmov">00:00</b><span>En movimiento</span></div>
+    <div><b id="ttot">00:00</b><span>Total</span></div>
+    <div><b id="tstop">00:00</b><span>Detenido</span></div>
+    <div><b id="acc">–</b><span>Precisión GPS</span></div>
+    <div><b id="alt">–</b><span>Altitud</span></div>
+    <div><b id="lim">–</b><span>Alerta</span></div>
+  </div>
+
+  <div class="row">
+    <button id="go" type="button">Iniciar</button>
+    <button id="save" type="button">Guardar viaje</button>
+  </div>
+  <div class="row small">
+    <button id="hudBtn" type="button">Modo HUD</button>
+    <button id="histBtn" type="button">Historial</button>
+    <button id="setBtn" type="button">Alerta</button>
+  </div>
+</main>
+
+<section class="panel" id="histPanel">
+  <div class="wrap">
+    <h2>Historial de viajes</h2>
+    <div class="muted" id="histMsg">Los viajes se guardan en este teléfono. Puedes exportarlos como GPX.</div>
+    <div id="histEmpty" class="muted" style="margin:18px 0">Aún no hay viajes guardados.</div>
+    <div id="histList"></div>
+    <div class="row" style="margin-top:16px"><button id="histClose" type="button">Cerrar</button></div>
+  </div>
+</section>
+
+<section class="panel" id="setPanel">
+  <div class="wrap">
+    <h2>Alerta de velocidad</h2>
+    <p class="muted">Cuando superes el límite, la pantalla se pone roja, suena un pitido y vibra. Escribe 0 para apagarla.</p>
+    <label for="limInput">Límite (<span id="limUnit">km/h</span>)</label>
+    <input id="limInput" type="number" inputmode="decimal" min="0" step="1" value="0">
+    <div class="row" style="margin-top:18px"><button id="setClose" type="button">Listo</button></div>
+  </div>
+</section>
+
+
+<nav id="nav" aria-label="Secciones">
+  <button type="button" data-tab="speed" class="on">Velocímetro</button>
+  <button type="button" data-tab="steps">Pasos</button>
+  <button type="button" data-tab="report">Informes</button>
+  <button type="button" data-tab="profile">Perfil</button>
+</nav>
+
+<section class="view" id="view-steps">
+  <div class="wrap">
+    <h2>Podómetro</h2>
+    <div id="stMsg" class="muted">Toca «Contar pasos» y lleva el teléfono contigo. Cuenta mientras la app está abierta.</div>
+    <div class="ring">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="rt" cx="100" cy="100" r="86"/>
+        <circle id="ringF" class="rf" cx="100" cy="100" r="86" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 100 100)"/>
+      </svg>
+      <div class="rc"><div id="stNum">0</div><span id="stGoal">de 8000 pasos</span></div>
+    </div>
+    <div class="stats">
+      <div><b id="stDist">0.00</b><span id="stDistU">km</span></div>
+      <div><b id="stKcal">0</b><span>Calorías (est.)</span></div>
+      <div><b id="stMin">0</b><span>Min. activos (est.)</span></div>
+    </div>
+    <div class="row">
+      <button id="stGo" type="button">Contar pasos</button>
+      <button id="stReset" type="button">Reiniciar hoy</button>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-report">
+  <div class="wrap">
+    <h2>Informes</h2>
+    <div id="repBody"></div>
+  </div>
+</section>
+
+<section class="view" id="view-profile">
+  <div class="wrap">
+    <h2>Perfil y ajustes</h2>
+    <p class="muted">Se usa para calcular la longitud del paso y las calorías. Se guarda solo en este teléfono.</p>
+    <label for="pfW">Peso (kg)</label>
+    <input id="pfW" type="number" inputmode="decimal" min="20" max="300" step="0.5">
+    <label for="pfH">Estatura (cm)</label>
+    <input id="pfH" type="number" inputmode="decimal" min="100" max="250" step="1">
+    <label for="pfG">Meta diaria de pasos</label>
+    <input id="pfG" type="number" inputmode="numeric" min="100" step="500">
+    <label for="pfS">Sensibilidad del podómetro</label>
+    <select id="pfS">
+      <option value="0.8">Alta (cuenta más)</option>
+      <option value="1.2">Media</option>
+      <option value="1.8">Baja (cuenta menos)</option>
+    </select>
+    <h3>Ajustes</h3>
+    <label class="chk"><input id="pfK" type="checkbox"> Mantener la pantalla encendida</label>
+    <label class="chk"><input id="pfSound" type="checkbox"> Pitido en la alerta de velocidad</label>
+    <label class="chk"><input id="pfVib" type="checkbox"> Vibración en la alerta de velocidad</label>
+    <div class="muted" id="pfMsg"></div>
+  </div>
+</section>
+
+<section class="panel" id="detPanel">
+  <div class="wrap">
+    <h2>Detalle del viaje</h2>
+    <div id="detBody"></div>
+    <div class="row" style="margin-top:16px"><button id="detClose" type="button">Cerrar</button></div>
+  </div>
+</section>
+
+<div id="hud" role="button" aria-label="Salir del modo HUD">
+  <div id="hudBox"><div id="hudNum">0</div><div id="hudUnit">km/h</div></div>
+  <div id="hudHint">Toca la pantalla para salir</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Parámetros ----------
+  var UNITS = {
+    kmh: { name: "km/h", k: 3.6,     max: 240, step: 40, dec: 0 },
+    mph: { name: "mph",  k: 2.23694, max: 160, step: 20, dec: 0 },
+    ms:  { name: "m/s",  k: 1,       max: 60,  step: 10, dec: 1 },
+    kn:  { name: "nudos",k: 1.94384, max: 120, step: 20, dec: 0 }
+  };
+  var ORDER = ["kmh", "mph", "ms", "kn"];
+  var MAX_ACC = 35;      // m: se ignoran lecturas con más error
+  var MIN_V = 0.6;       // m/s: por debajo se considera detenido
+  var MAX_V = 120;       // m/s: salto imposible
+  var STALE_MS = 25000;  // sin lecturas buenas = señal perdida
+  var Q_POS = 3;         // Kalman posición: m/s de movimiento esperado
+  var Q_SPD = 3;         // Kalman velocidad: (m/s)^2 por segundo
+  var MAX_PTS = 4000;    // puntos máximos por viaje
+  var A0 = -120, A1 = 120;
+
+  // ---------- Elementos ----------
+  var $ = function (id) { return document.getElementById(id); };
+  var el = {};
+  ["status","num","unitBtn","go","save","max","avg","dist","distU","tmov","ttot","tstop","acc","alt","lim",
+   "needle","fill","ticks","track","hud","hudNum","hudUnit","hudBtn","histBtn","setBtn","histPanel","setPanel",
+   "histList","histEmpty","histMsg","histClose","setClose","limInput","limUnit"].forEach(function (id) { el[id] = $(id); });
+
+  // ---------- Estado ----------
+  var unit = "kmh", limitMs = 0;
+  var running = false, gen = 0, watchId = null, nativeId = null, bgId = null, timer = null, wake = null, srcLabel = "";
+  var kp = null, ks = null, lastFix = null, lowCount = 0, curV = 0, lastGood = 0, hasFix = false, lastTick = 0, saveCnt = 0;
+  var st = newStats(), trip = newTrip(), lastPt = null;
+  var target = 0, shown = 0, raf = 0, lastBeep = 0, audio = null;
+
+  function newStats() { return { dist: 0, moving: 0, elapsed: 0, stopped: 0, max: 0 }; }
+  function newTrip() { return { start: Date.now(), pts: [] }; }
+
+  // ---------- Almacenamiento ----------
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function loadPrefs() {
+    var u = lsGet("vel_unit"); if (UNITS[u]) unit = u;
+    var l = parseFloat(lsGet("vel_limit")); if (isFinite(l) && l > 0) limitMs = l;
+    try {
+      var o = JSON.parse(lsGet("vel_cur") || "null");
+      if (o && o.st && o.trip && Array.isArray(o.trip.pts)) { st = o.st; trip = o.trip; }
+    } catch (e) {}
+  }
+  function saveCur() {
+    lsSet("vel_unit", unit); lsSet("vel_limit", String(limitMs));
+    lsSet("vel_cur", JSON.stringify({ st: st, trip: trip }));
+  }
+  function getTrips() {
+    try { var a = JSON.parse(lsGet("vel_trips") || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function putTrips(a) {
+    while (a.length > 40) a.pop();
+    var i = a.length - 1;
+    while (!lsSet("vel_trips", JSON.stringify(a)) && i >= 0) { a[i].pts = []; i--; }  // sin espacio: quitar rutas antiguas
+  }
+
+  // ---------- Mensajes ----------
+  function say(text, kind) { el.status.textContent = text; el.status.className = kind || ""; }
+
+  // ---------- Dial ----------
+  function pt(a, r) { var rad = a * Math.PI / 180; return [150 + r * Math.sin(rad), 150 - r * Math.cos(rad)]; }
+  function drawDial() {
+    var u = UNITS[unit], NS = "http://www.w3.org/2000/svg";
+    var s = pt(A0, 134), e = pt(A1, 134);
+    var d = "M" + s[0] + " " + s[1] + " A134 134 0 1 1 " + e[0] + " " + e[1];
+    el.track.setAttribute("d", d); el.fill.setAttribute("d", d);
+    el.ticks.innerHTML = "";
+    var minor = u.step / 4, n = Math.round(u.max / minor);
+    for (var i = 0; i <= n; i++) {
+      var v = i * minor, a = A0 + (A1 - A0) * v / u.max;
+      var major = Math.abs(v % u.step) < 1e-6;
+      var p1 = pt(a, major ? 112 : 118), p2 = pt(a, 124);
+      var ln = document.createElementNS(NS, "line");
+      ln.setAttribute("x1", p1[0]); ln.setAttribute("y1", p1[1]);
+      ln.setAttribute("x2", p2[0]); ln.setAttribute("y2", p2[1]);
+      ln.setAttribute("class", "tick" + (major ? " major" : ""));
+      el.ticks.appendChild(ln);
+      if (major) {
+        var pl = pt(a, 98), t = document.createElementNS(NS, "text");
+        t.setAttribute("x", pl[0]); t.setAttribute("y", pl[1]);
+        t.setAttribute("class", "lbl"); t.textContent = v;
+        el.ticks.appendChild(t);
+      }
+    }
+  }
+  function renderNeedle(v) {
+    var u = UNITS[unit], f = Math.max(0, Math.min(v / u.max, 1));
+    el.needle.setAttribute("transform", "rotate(" + (A0 + (A1 - A0) * f) + " 150 150)");
+    el.fill.setAttribute("stroke-dasharray", (f * 100) + " 100");
+  }
+  function loop() {
+    shown += (target - shown) * 0.15;
+    if (Math.abs(target - shown) < 0.02) shown = target;
+    renderNeedle(shown);
+    raf = shown === target ? 0 : requestAnimationFrame(loop);
+  }
+  function kick() { if (!raf) raf = requestAnimationFrame(loop); }
+
+  // ---------- Formato ----------
+  function fmt(ms) { var u = UNITS[unit], v = ms * u.k; return u.dec ? v.toFixed(u.dec) : String(Math.round(v)); }
+  function mmss(s) {
+    s = Math.floor(s);
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    var p = function (n) { return n < 10 ? "0" + n : "" + n; };
+    return (h ? h + ":" : "") + p(m) + ":" + p(x);
+  }
+  function fdist(m) { var mi = unit === "mph"; return (m / (mi ? 1609.344 : 1000)).toFixed(2) + (mi ? " mi" : " km"); }
+  function times() {
+    el.tmov.textContent = mmss(st.moving); el.ttot.textContent = mmss(st.elapsed); el.tstop.textContent = mmss(st.stopped);
+  }
+
+  // ---------- Pantalla ----------
+  function refresh(v) {
+    var u = UNITS[unit], s = fmt(v);
+    el.num.textContent = s; el.hudNum.textContent = s;
+    el.unitBtn.textContent = u.name; el.hudUnit.textContent = u.name;
+    target = v * u.k; kick();
+    el.max.textContent = fmt(st.max);
+    el.avg.textContent = fmt(st.moving > 0 ? st.dist / st.moving : 0);
+    var mi = unit === "mph";
+    el.distU.textContent = mi ? "mi" : "km";
+    el.dist.textContent = (st.dist / (mi ? 1609.344 : 1000)).toFixed(2);
+    el.lim.textContent = limitMs > 0 ? fmt(limitMs) + " " + u.name : "Apagada";
+    times();
+    checkAlert(v);
+  }
+
+  // ---------- Alerta de velocidad ----------
+  function initAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !audio) audio = new AC();
+      if (audio && audio.state === "suspended") audio.resume();
+    } catch (e) {}
+  }
+  function beep() {
+    try {
+      if (audio && prefs.sound) {
+        var o = audio.createOscillator(), g = audio.createGain();
+        o.type = "square"; o.frequency.value = 880; g.gain.value = 0.15;
+        o.connect(g); g.connect(audio.destination);
+        o.start(); o.stop(audio.currentTime + 0.18);
+      }
+      if (prefs.vib && navigator.vibrate) navigator.vibrate(200);
+    } catch (e) {}
+  }
+  function checkAlert(v) {
+    var over = limitMs > 0 && v > limitMs;
+    document.body.classList.toggle("over", over);
+    if (over && running) { var n = Date.now(); if (n - lastBeep > 1800) { lastBeep = n; beep(); } }
+  }
+  function syncLimInput() {
+    var u = UNITS[unit];
+    el.limUnit.textContent = u.name;
+    el.limInput.value = limitMs > 0 ? (limitMs * u.k).toFixed(u.dec ? 1 : 0) : "0";
+  }
+
+  // ---------- Cálculo y filtros ----------
+  function hav(a, b) {
+    var R = 6371000, r = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+    var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+  // Kalman de posición
+  function posFilter(lat, lon, acc, dt) {
+    acc = Math.max(acc, 3);
+    if (!kp) { kp = { lat: lat, lon: lon, v: acc * acc }; return kp; }
+    kp.v += dt * Q_POS * Q_POS;
+    var K = kp.v / (kp.v + acc * acc);
+    kp.lat += K * (lat - kp.lat); kp.lon += K * (lon - kp.lon);
+    kp.v = (1 - K) * kp.v;
+    return kp;
+  }
+  // Kalman de velocidad
+  function spdFilter(z, sig, dt) {
+    if (!ks) { ks = { x: z, p: sig * sig }; return z; }
+    ks.p += Q_SPD * dt;
+    var K = ks.p / (ks.p + sig * sig);
+    ks.x += K * (z - ks.x);
+    ks.p = (1 - K) * ks.p;
+    return ks.x;
+  }
+
+  function record(f, v, alt, t) {
+    if (!running) return;
+    var add = false;
+    if (!lastPt) add = true;
+    else if (v > 0 && (t - lastPt.t >= 3000 || hav(lastPt, f) >= 10)) add = true;
+    if (!add) return;
+    lastPt = { lat: f.lat, lon: f.lon, t: t };
+    trip.pts.push([+f.lat.toFixed(6), +f.lon.toFixed(6), Math.round(t / 1000), +v.toFixed(1),
+                   (alt != null && isFinite(alt)) ? Math.round(alt) : null]);
+    if (trip.pts.length > MAX_PTS) trip.pts = trip.pts.filter(function (_, i) { return i % 2 === 0; });
+  }
+
+  function onPos(p) {
+    if (!running) return;                                              // lectura tardía tras detener
+    var c = p.coords, now = p.timestamp || Date.now();
+    el.acc.textContent = isFinite(c.accuracy) ? "±" + Math.round(c.accuracy) + " m" : "–";
+    el.alt.textContent = (c.altitude != null && isFinite(c.altitude)) ? Math.round(c.altitude) + " m" : "–";
+
+    if (!(c.accuracy <= MAX_ACC)) {
+      say("Señal GPS débil (±" + Math.round(c.accuracy) + " m). Sal a un lugar abierto.", "warn");
+      return;
+    }
+    if (!isFinite(now) || Math.abs(now - Date.now()) > 120000) now = Date.now();   // hora rara del plugin
+    var dt = lastFix ? (now - lastFix) / 1000 : 0;
+    if (lastFix && dt <= 0) return;                                    // lectura repetida
+    if (lastFix && dt > 15) { ks = null; lowCount = 0; }               // hueco: reiniciar solo el filtro de velocidad
+    if (lastFix && dt > 120) kp = null;                                // hueco muy largo: reiniciar también la posición
+
+    var prevPos = kp ? { lat: kp.lat, lon: kp.lon } : null;
+    var f = posFilter(c.latitude, c.longitude, c.accuracy, dt);
+
+    var z = null, sig = 1;
+    if (c.speed != null && isFinite(c.speed) && c.speed >= 0) { z = c.speed; sig = 0.5 + c.accuracy * 0.02; }   // Doppler
+    else if (prevPos && dt > 0 && dt <= 60) { z = hav(prevPos, f) / dt; sig = Math.max(1, c.accuracy / dt); }  // respaldo
+    lastFix = now;
+
+    if (z === null) { say("Esperando una segunda lectura del GPS…", "warn"); return; }
+    if (z > MAX_V) return;
+
+    lastGood = Date.now(); hasFix = true;
+    lowCount = z < MIN_V ? lowCount + 1 : 0;
+    var v;
+    if (lowCount >= 2) { ks = null; v = 0; }                            // detenido (pausa automática)
+    else { v = spdFilter(z, sig, dt); if (v < MIN_V) v = 0; }
+    curV = v;
+
+    if (v > 0) {
+      if (dt > 0 && dt <= 30) st.dist += v * dt;                         // distancia = velocidad filtrada × tiempo
+      if (v > st.max) st.max = v;
+    }
+    record(f, v, c.altitude, now);
+    refresh(v);
+    say(v > 0 ? "GPS activo · " + srcLabel : "Detenido · pausa automática", v > 0 ? "ok" : "");
+  }
+
+  function onErr(e) {
+    var msg = ((e && e.message) || "").toLowerCase(), code = e && e.code;
+    if (code === 1 || code === "NOT_AUTHORIZED") {
+      stop();
+      say("Permiso de ubicación denegado. Ve a Ajustes > Apps > Velocímetro > Permisos > Ubicación, elige «Permitir» con ubicación precisa y toca Iniciar.", "bad");
+    } else if (code === 2 || /disabled|unavailable|desactiv/.test(msg)) {
+      say("No se pudo obtener la ubicación. Activa el GPS del teléfono.", "bad");
+    } else if (code === 3 || /timeout/.test(msg)) {
+      say("El GPS tarda en responder. Sigue intentando…", "warn");
+    } else {
+      say("Error de ubicación: " + (msg || code || "desconocido"), "bad");
+    }
+  }
+
+  function tick() {
+    var now = Date.now(), dt = (now - lastTick) / 1000;
+    lastTick = now;
+    if (dt > 0 && dt < 120) {
+      st.elapsed += dt;
+      if (hasFix) { if (curV > 0) st.moving += dt; else st.stopped += dt; }
+    }
+    if (hasFix && now - lastGood > STALE_MS) {
+      ks = null; curV = 0; lowCount = 0;
+      say("Se perdió la señal GPS. Sal a un lugar abierto.", "warn");
+      refresh(0);
+    } else { times(); }
+    if (++saveCnt >= 10) { saveCnt = 0; saveCur(); }
+  }
+
+  // ---------- Pantalla encendida ----------
+  function lock() {
+    try {
+      if ("wakeLock" in navigator && (running || stepsOn) && prefs.keepOn)
+        navigator.wakeLock.request("screen").then(function (w) { wake = w; }).catch(function () {});
+    } catch (e) {}
+  }
+  function unlock() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && (running || stepsOn)) lock();
+    if (document.visibilityState === "hidden") saveCur();
+  });
+
+  // ---------- GPS: segundo plano > nativo > navegador ----------
+  function isNative() {
+    return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
+  }
+  function plug(n) { return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins[n]) || null; }
+  function live(g) { return running && g === gen; }
+
+  function fallbackWatch(g) {
+    var opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
+    var G = isNative() ? plug("Geolocation") : null;
+    if (G) {
+      srcLabel = "nativo";
+      G.requestPermissions({ permissions: ["location"] }).then(function (r) {
+        if (!live(g)) return;
+        if (r && r.location !== "granted" && r.coarseLocation !== "granted") { onErr({ code: 1 }); return; }
+        if (r && r.location !== "granted") say("Solo tienes ubicación aproximada. Activa «Usar ubicación precisa» en los permisos.", "bad");
+        return G.watchPosition(opts, function (pos, err) {
+          if (!live(g)) return;
+          if (err) onErr(err); else if (pos) onPos(pos);
+        }).then(function (id) {
+          if (!live(g)) { try { G.clearWatch({ id: id }); } catch (e) {} } else { nativeId = id; }
+        });
+      }).catch(function (e) { if (live(g)) onErr(e); });
+    } else {
+      srcLabel = "web";
+      watchId = navigator.geolocation.watchPosition(
+        function (p) { if (live(g)) onPos(p); },
+        function (e) { if (live(g)) onErr(e); }, opts);
+    }
+  }
+
+  function beginWatch(g) {
+    var BG = isNative() ? plug("BackgroundGeolocation") : null;
+    if (!(BG && BG.addWatcher)) { fallbackWatch(g); return; }
+    srcLabel = "segundo plano";
+    var failed = false, myId = null;
+    function giveUp(why) {
+      if (failed || !live(g)) return;
+      failed = true;
+      if (myId !== null) { try { BG.removeWatcher({ id: myId }); } catch (e) {} if (bgId === myId) bgId = null; }
+      fallbackWatch(g);
+      srcLabel = "nativo, sin segundo plano: " + why;
+    }
+    BG.addWatcher({
+      backgroundTitle: "Velocímetro GPS activo",
+      backgroundMessage: "Registrando tu velocidad y recorrido",
+      requestPermissions: true, stale: false, distanceFilter: 0
+    }, function (l, err) {
+      if (failed || !live(g)) return;
+      if (err) { giveUp(String(err.code || err.message || "error")); return; }
+      if (l) onPos({ coords: { latitude: l.latitude, longitude: l.longitude, accuracy: l.accuracy,
+                               speed: l.speed, altitude: l.altitude }, timestamp: l.time });
+    }).then(function (id) {
+      myId = id;
+      if (failed || !live(g)) { try { BG.removeWatcher({ id: id }); } catch (e) {} } else { bgId = id; }
+    }).catch(function (e) { giveUp(String((e && (e.code || e.message)) || "error")); });
+  }
+
+  function endWatch() {
+    if (bgId !== null) { try { plug("BackgroundGeolocation").removeWatcher({ id: bgId }); } catch (e) {} bgId = null; }
+    if (nativeId !== null) { try { plug("Geolocation").clearWatch({ id: nativeId }); } catch (e) {} nativeId = null; }
+    if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (e) {} watchId = null; }
+  }
+
+  // ---------- Control ----------
+  function start() {
+    if (!isNative()) {
+      if (!("geolocation" in navigator)) { say("Este navegador no tiene geolocalización.", "bad"); return; }
+      if (!window.isSecureContext) { say("La ubicación solo funciona con HTTPS. Instala la APK.", "bad"); return; }
+    }
+    initAudio();
+    gen++;
+    running = true; hasFix = false; kp = null; ks = null; lastFix = null; lowCount = 0; curV = 0;
+    lastGood = 0; lastTick = Date.now(); lastPt = null;
+    el.go.textContent = "Detener"; el.go.classList.add("on");
+    say("Buscando señal GPS…", "warn");
+    try { beginWatch(gen); } catch (e) { stop(); say("No se pudo iniciar el GPS: " + e.message, "bad"); return; }
+    timer = setInterval(tick, 1000);
+    lock();
+  }
+  function stop() {
+    running = false; gen++;
+    endWatch();
+    clearInterval(timer); timer = null;
+    unlock(); if (stepsOn) lock();
+    curV = 0; ks = null; kp = null; lowCount = 0;
+    el.go.textContent = "Iniciar"; el.go.classList.remove("on");
+    refresh(0); saveCur();
+    say("Detenido. Toca Iniciar para continuar.", "");
+  }
+  function finishTrip() {
+    if (running) stop();
+    if (st.dist >= 50) {
+      var trips = getTrips();
+      trips.unshift({ id: Date.now(), start: trip.start, end: Date.now(), dist: st.dist, moving: st.moving,
+                      elapsed: st.elapsed, max: st.max, pts: trip.pts });
+      putTrips(trips);
+      say("Viaje guardado en el historial (" + fdist(st.dist) + ").", "ok");
+    } else {
+      say("Viaje muy corto (menos de 50 m): no se guardó.", "warn");
+    }
+    st = newStats(); trip = newTrip(); lastPt = null; curV = 0;
+    refresh(0); saveCur();
+  }
+
+  // ---------- GPX e historial ----------
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function stamp(ms) { var d = new Date(ms); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()); }
+  function toGpx(t) {
+    var s = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Velocimetro GPS" xmlns="http://www.topografix.com/GPX/1/1">\n' +
+            '<trk><name>Viaje ' + stamp(t.start) + '</name><trkseg>\n';
+    (t.pts || []).forEach(function (p) {
+      s += '<trkpt lat="' + p[0] + '" lon="' + p[1] + '">' + (p[4] != null ? '<ele>' + p[4] + '</ele>' : '') +
+           '<time>' + new Date(p[2] * 1000).toISOString() + '</time><extensions><speed>' + p[3] + '</speed></extensions></trkpt>\n';
+    });
+    return s + '</trkseg></trk>\n</gpx>\n';
+  }
+  function note(text) { el.histMsg.textContent = text; }
+  function exportTrip(t) {
+    if (!t.pts || !t.pts.length) { note("Este viaje no tiene recorrido guardado."); return; }
+    var xml = toGpx(t), name = "viaje-" + stamp(t.start) + ".gpx";
+    var FS = plug("Filesystem"), SH = plug("Share");
+    if (isNative() && FS && SH) {
+      FS.writeFile({ path: name, data: xml, directory: "CACHE", encoding: "utf8" })
+        .then(function (r) { return SH.share({ title: "Viaje GPX", url: r.uri, dialogTitle: "Exportar viaje" }); })
+        .catch(function (e) { note("No se pudo exportar: " + ((e && e.message) || e)); });
+    } else {
+      try {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml" }));
+        a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      } catch (e) { note("No se pudo exportar: " + e.message); }
+    }
+  }
+  function renderHist() {
+    var trips = getTrips(), u = UNITS[unit];
+    el.histList.innerHTML = "";
+    el.histEmpty.style.display = trips.length ? "none" : "block";
+    trips.forEach(function (t) {
+      var box = document.createElement("div"); box.className = "trip";
+      var h = document.createElement("b"); h.textContent = new Date(t.start).toLocaleString();
+      var m = document.createElement("div"); m.className = "meta";
+      m.textContent = fdist(t.dist) + " · " + mmss(t.moving) + " en mov. · máx " + fmt(t.max) + " " + u.name +
+                      " · prom " + fmt(t.moving > 0 ? t.dist / t.moving : 0) + " " + u.name;
+      var b1 = document.createElement("button"); b1.textContent = "Exportar GPX"; b1.setAttribute("data-act", "gpx"); b1.setAttribute("data-id", t.id);
+      var b2 = document.createElement("button"); b2.textContent = "Borrar"; b2.setAttribute("data-act", "del"); b2.setAttribute("data-id", t.id);
+      var b0 = document.createElement("button"); b0.textContent = "Detalle"; b0.className = "pri"; b0.setAttribute("data-act", "det"); b0.setAttribute("data-id", t.id);
+      box.appendChild(h); box.appendChild(m); box.appendChild(b0); box.appendChild(b1); box.appendChild(b2);
+      el.histList.appendChild(box);
+    });
+  }
+  el.histList.addEventListener("click", function (ev) {
+    var b = ev.target.closest ? ev.target.closest("button") : null;
+    if (!b) return;
+    var id = Number(b.getAttribute("data-id")), trips = getTrips();
+    var t = trips.filter(function (x) { return x.id === id; })[0];
+    if (!t) return;
+    var act = b.getAttribute("data-act");
+    if (act === "det") showDetail(t);
+    else if (act === "gpx") exportTrip(t);
+    else if (window.confirm("¿Borrar este viaje?")) {
+      putTrips(trips.filter(function (x) { return x.id !== id; })); renderHist();
+    }
+  });
+
+  // ---------- Eventos ----------
+  el.go.addEventListener("click", function () { running ? stop() : start(); });
+  el.save.addEventListener("click", finishTrip);
+  el.unitBtn.addEventListener("click", function () {
+    unit = ORDER[(ORDER.indexOf(unit) + 1) % ORDER.length];
+    drawDial(); shown = 0; refresh(running ? curV : 0); syncLimInput(); saveCur();
+  });
+  el.hudBtn.addEventListener("click", function () { el.hud.classList.add("open"); });
+  el.hud.addEventListener("click", function () { el.hud.classList.remove("open"); });
+  el.histBtn.addEventListener("click", function () { note("Los viajes se guardan en este teléfono. Puedes exportarlos como GPX."); renderHist(); el.histPanel.classList.add("open"); });
+  el.histClose.addEventListener("click", function () { el.histPanel.classList.remove("open"); });
+  el.setBtn.addEventListener("click", function () { syncLimInput(); el.setPanel.classList.add("open"); });
+  el.setClose.addEventListener("click", function () {
+    var v = parseFloat(el.limInput.value);
+    limitMs = (isFinite(v) && v > 0) ? v / UNITS[unit].k : 0;
+    el.setPanel.classList.remove("open");
+    refresh(running ? curV : 0); saveCur();
+  });
+  window.addEventListener("pagehide", saveCur);
+
+
+  // ====================================================================
+  //  AÑADIDOS: podómetro, perfil, informes, detalle de viaje y ajustes
+  // ====================================================================
+  var prefs = { keepOn: true, sound: true, vib: true, th: 1.2 };
+  var profile = { weight: 70, height: 170, goal: 8000 };
+  var stepsOn = false, stepsToday = 0, stepsDate = "", stepsHist = {}, stepTimer = null, stepSave = 0;
+  var gAvg = 9.81, sSm = 0, above = false, lastStep = 0, streak = 0, motionFn = null;
+
+  function todayKey() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function strideM() { return profile.height * 0.415 / 100; }
+
+  function loadExtra() {
+    try {
+      var p = JSON.parse(lsGet("vel_prefs") || "null");
+      if (p) { prefs.keepOn = p.keepOn !== false; prefs.sound = p.sound !== false; prefs.vib = p.vib !== false; if (p.th > 0) prefs.th = p.th; }
+    } catch (e) {}
+    try {
+      var q = JSON.parse(lsGet("vel_profile") || "null");
+      if (q) { if (q.weight > 0) profile.weight = q.weight; if (q.height > 0) profile.height = q.height; if (q.goal > 0) profile.goal = q.goal; }
+    } catch (e) {}
+    try {
+      var h = JSON.parse(lsGet("vel_steps") || "{}");
+      if (h && typeof h === "object") stepsHist = h;
+    } catch (e) {}
+    stepsDate = todayKey();
+    stepsToday = stepsHist[stepsDate] || 0;
+    fillProfile();
+    renderSteps();
+  }
+
+  // ---------- Podómetro (acelerómetro del teléfono) ----------
+  function saveSteps() {
+    stepsHist[stepsDate] = stepsToday;
+    var keys = Object.keys(stepsHist).sort();
+    while (keys.length > 90) delete stepsHist[keys.shift()];
+    lsSet("vel_steps", JSON.stringify(stepsHist));
+  }
+  function rollDay() {
+    var k = todayKey();
+    if (k !== stepsDate) { saveSteps(); stepsDate = k; stepsToday = stepsHist[k] || 0; }
+  }
+  function onMotion(e) {
+    var a = e.accelerationIncludingGravity;
+    if (!a || a.x == null) return;
+    var m = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+    gAvg = gAvg * 0.95 + m * 0.05;
+    sSm = sSm * 0.6 + (m - gAvg) * 0.4;
+    var now = Date.now();
+    if (!above && sSm > prefs.th) {
+      above = true;
+      if (now - lastStep >= 300) {
+        if (running && curV > 7) return;                  // en vehículo (> 25 km/h): no cuenta
+        streak = (now - lastStep > 1500) ? 1 : streak + 1;
+        lastStep = now;
+        if (streak === 4) stepsToday += 4;                // exige 4 pasos seguidos para evitar sacudidas
+        else if (streak > 4) stepsToday += 1;
+      }
+    } else if (above && sSm < prefs.th * 0.4) { above = false; }
+  }
+  function stMsg(t) { $("stMsg").textContent = t; }
+  function stepsStart() {
+    if (typeof DeviceMotionEvent === "undefined") { stMsg("Este dispositivo no permite leer el acelerómetro."); return; }
+    function go() {
+      motionFn = onMotion;
+      window.addEventListener("devicemotion", motionFn);
+      stepsOn = true; streak = 0;
+      $("stGo").textContent = "Pausar"; $("stGo").classList.add("on");
+      stMsg("Contando pasos. Mantén la app abierta y el teléfono contigo.");
+      stepTimer = setInterval(function () {
+        rollDay(); renderSteps();
+        if (++stepSave >= 10) { stepSave = 0; saveSteps(); }
+      }, 1000);
+      lock();
+    }
+    if (typeof DeviceMotionEvent.requestPermission === "function") {
+      DeviceMotionEvent.requestPermission().then(function (r) {
+        if (r === "granted") go(); else stMsg("Permiso de movimiento denegado.");
+      }).catch(function () { stMsg("No se pudo activar el sensor de movimiento."); });
+    } else { go(); }
+  }
+  function stepsStop() {
+    if (motionFn) window.removeEventListener("devicemotion", motionFn);
+    motionFn = null; stepsOn = false;
+    clearInterval(stepTimer); stepTimer = null;
+    saveSteps();
+    $("stGo").textContent = "Contar pasos"; $("stGo").classList.remove("on");
+    stMsg("Pausado. Toca «Contar pasos» para continuar.");
+    unlock(); if (running) lock();
+  }
+  function renderSteps() {
+    var km = stepsToday * strideM() / 1000, mi = unit === "mph";
+    $("stNum").textContent = String(stepsToday);
+    $("stGoal").textContent = "de " + profile.goal + " pasos";
+    $("ringF").setAttribute("stroke-dasharray", Math.min(100, stepsToday / profile.goal * 100) + " 100");
+    $("stDist").textContent = (mi ? km * 0.621371 : km).toFixed(2);
+    $("stDistU").textContent = mi ? "mi" : "km";
+    $("stKcal").textContent = String(Math.round(km * profile.weight * 0.53));
+    $("stMin").textContent = String(Math.round(stepsToday / 100));
+  }
+  $("stGo").addEventListener("click", function () { stepsOn ? stepsStop() : stepsStart(); });
+  $("stReset").addEventListener("click", function () {
+    if (window.confirm("¿Poner los pasos de hoy en 0?")) { stepsToday = 0; saveSteps(); renderSteps(); }
+  });
+
+  // ---------- Perfil y ajustes ----------
+  function fillProfile() {
+    $("pfW").value = profile.weight; $("pfH").value = profile.height; $("pfG").value = profile.goal;
+    $("pfS").value = String(prefs.th);
+    if (!$("pfS").value) $("pfS").value = "1.2";
+    $("pfK").checked = prefs.keepOn; $("pfSound").checked = prefs.sound; $("pfVib").checked = prefs.vib;
+  }
+  function readProfile() {
+    var w = parseFloat($("pfW").value), h = parseFloat($("pfH").value), g = parseFloat($("pfG").value);
+    if (w >= 20 && w <= 300) profile.weight = w;
+    if (h >= 100 && h <= 250) profile.height = h;
+    if (g >= 100 && g <= 100000) profile.goal = Math.round(g);
+    prefs.th = parseFloat($("pfS").value) || 1.2;
+    prefs.keepOn = $("pfK").checked; prefs.sound = $("pfSound").checked; prefs.vib = $("pfVib").checked;
+    lsSet("vel_profile", JSON.stringify(profile));
+    lsSet("vel_prefs", JSON.stringify(prefs));
+    $("pfMsg").textContent = "Guardado.";
+    renderSteps();
+    if (!prefs.keepOn) unlock(); else if (running || stepsOn) lock();
+  }
+  ["pfW", "pfH", "pfG", "pfS", "pfK", "pfSound", "pfVib"].forEach(function (id) {
+    $(id).addEventListener("change", readProfile);
+  });
+
+  // ---------- Gráficos ----------
+  function bars(vals, labels, goal, f) {
+    var W = 300, H = 150, pl = 8, pb = 22, pt = 18, bw = 26, n = vals.length;
+    var gap = (W - 2 * pl - n * bw) / (n - 1);
+    var mx = Math.max.apply(null, vals.concat(goal ? [goal] : [], [1]));
+    var s = '<svg viewBox="0 0 ' + W + " " + H + '" aria-hidden="true">';
+    for (var i = 0; i < n; i++) {
+      var h = (H - pb - pt) * vals[i] / mx, x = pl + i * (bw + gap), y = H - pb - h;
+      s += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + Math.max(h, 1) + '" rx="4" fill="var(--needle)" opacity=".85"/>';
+      if (vals[i] > 0) s += '<text class="lbl" style="font-size:10px" x="' + (x + bw / 2) + '" y="' + (y - 7) + '">' + f(vals[i]) + "</text>";
+      s += '<text class="lbl" style="font-size:10px;fill:var(--mute)" x="' + (x + bw / 2) + '" y="' + (H - 8) + '">' + labels[i] + "</text>";
+    }
+    if (goal) {
+      var gy = H - pb - (H - pb - pt) * goal / mx;
+      s += '<line x1="' + pl + '" x2="' + (W - pl) + '" y1="' + gy + '" y2="' + gy + '" stroke="var(--warn)" stroke-dasharray="4 3"/>';
+    }
+    return s + "</svg>";
+  }
+  function last7() {
+    var out = [], d = new Date();
+    d.setHours(12, 0, 0, 0);
+    for (var i = 6; i >= 0; i--) {
+      var x = new Date(d.getTime() - i * 86400000);
+      out.push({ key: x.getFullYear() + "-" + pad(x.getMonth() + 1) + "-" + pad(x.getDate()),
+                 lbl: x.toLocaleDateString(undefined, { weekday: "short" }).slice(0, 3) });
+    }
+    return out;
+  }
+  function cell(v, l) { return "<div><b>" + v + "</b><span>" + l + "</span></div>"; }
+
+  // ---------- Informes ----------
+  function renderReport() {
+    var trips = getTrips(), u = UNITS[unit], mi = unit === "mph", days = last7();
+    var dist = 0, mov = 0, mx = 0, perDay = {};
+    trips.forEach(function (t) {
+      dist += t.dist; mov += t.moving; if (t.max > mx) mx = t.max;
+      var d = new Date(t.start), k = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      perDay[k] = (perDay[k] || 0) + t.dist;
+    });
+    var conv = mi ? 1609.344 : 1000, dl = mi ? "mi" : "km";
+    var h = "<h3>Viajes guardados</h3>";
+    if (!trips.length) h += '<div class="muted">Aún no hay viajes guardados. Usa «Guardar viaje» en el velocímetro.</div>';
+    else {
+      h += '<div class="stats">' + cell(trips.length, "Viajes") + cell((dist / conv).toFixed(1), "Distancia total (" + dl + ")") +
+           cell(mmss(mov), "Tiempo en mov.") + cell(fmt(mx), "Máxima (" + u.name + ")") +
+           cell(fmt(mov > 0 ? dist / mov : 0), "Promedio (" + u.name + ")") + cell((dist / trips.length / conv).toFixed(1), "Dist. media (" + dl + ")") + "</div>";
+    }
+    h += '<h3>Distancia, últimos 7 días (' + dl + ')</h3><div class="chartbox">' +
+         bars(days.map(function (d) { return (perDay[d.key] || 0) / conv; }), days.map(function (d) { return d.lbl; }), 0,
+              function (v) { return v.toFixed(1); }) + "</div>";
+
+    var sv = days.map(function (d) { return d.key === stepsDate ? stepsToday : (stepsHist[d.key] || 0); });
+    var tot = sv.reduce(function (a, b) { return a + b; }, 0), best = Math.max.apply(null, sv);
+    h += "<h3>Pasos, últimos 7 días</h3>" +
+         '<div class="stats">' + cell(Math.round(tot / 7), "Promedio diario") + cell(best, "Mejor día") +
+         cell(sv.filter(function (v) { return v >= profile.goal; }).length + "/7", "Días con meta") + "</div>" +
+         '<div class="chartbox">' + bars(sv, days.map(function (d) { return d.lbl; }), profile.goal, function (v) { return String(v); }) + "</div>" +
+         '<div class="muted">La línea naranja es tu meta diaria.</div>';
+    $("repBody").innerHTML = h;
+  }
+
+  // ---------- Detalle de viaje ----------
+  function elevGain(pts) {
+    var ref = null, gain = 0;
+    pts.forEach(function (p) {
+      if (p[4] == null) return;
+      if (ref === null) { ref = p[4]; return; }
+      if (p[4] - ref >= 3) { gain += p[4] - ref; ref = p[4]; }
+      else if (ref - p[4] >= 3) { ref = p[4]; }
+    });
+    return Math.round(gain);
+  }
+  function showDetail(t) {
+    var u = UNITS[unit], pts = t.pts || [];
+    var h = '<div class="muted" style="margin-bottom:8px">' + new Date(t.start).toLocaleString() + "</div>" +
+      '<div class="stats">' + cell(fdist(t.dist), "Distancia") + cell(mmss(t.elapsed), "Duración") + cell(mmss(t.moving), "En movimiento") +
+      cell(fmt(t.max), "Máxima (" + u.name + ")") + cell(fmt(t.moving > 0 ? t.dist / t.moving : 0), "Promedio (" + u.name + ")") +
+      cell(pts.length ? "+" + elevGain(pts) + " m" : "–", "Desnivel") + "</div>";
+    if (pts.length >= 2) {
+      var t0 = pts[0][2], span = Math.max(1, pts[pts.length - 1][2] - t0), mv = 1;
+      pts.forEach(function (p) { if (p[3] * u.k > mv) mv = p[3] * u.k; });
+      var d = "";
+      pts.forEach(function (p, i) {
+        var x = 30 + (p[2] - t0) / span * 260, y = 120 - (p[3] * u.k) / mv * 100;
+        d += (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1) + " ";
+      });
+      h += "<h3>Velocidad durante el viaje (" + u.name + ")</h3>" +
+        '<div class="chartbox"><svg viewBox="0 0 300 150" aria-hidden="true">' +
+        '<line x1="30" y1="120" x2="290" y2="120" stroke="var(--line)"/><line x1="30" y1="20" x2="30" y2="120" stroke="var(--line)"/>' +
+        '<path d="' + d + '" fill="none" stroke="var(--needle)" stroke-width="2"/>' +
+        '<text class="lbl" style="font-size:10px;fill:var(--mute)" x="30" y="136">0</text>' +
+        '<text class="lbl" style="font-size:10px;fill:var(--mute)" x="290" y="136">' + mmss(span) + "</text>" +
+        '<text class="lbl" style="font-size:10px;fill:var(--mute)" x="16" y="22">' + Math.round(mv) + "</text></svg></div>";
+    } else {
+      h += '<div class="muted" style="margin-top:12px">Este viaje no tiene recorrido guardado, por eso no hay gráfico.</div>';
+    }
+    $("detBody").innerHTML = h;
+    $("detPanel").classList.add("open");
+  }
+  $("detClose").addEventListener("click", function () { $("detPanel").classList.remove("open"); });
+
+  // ---------- Barra de secciones ----------
+  function showTab(n) {
+    ["steps", "report", "profile"].forEach(function (k) { $("view-" + k).classList.toggle("open", k === n); });
+    Array.prototype.forEach.call(document.querySelectorAll("#nav button"), function (b) {
+      b.classList.toggle("on", b.getAttribute("data-tab") === n);
+    });
+    if (n === "report") renderReport();
+    if (n === "steps") renderSteps();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#nav button"), function (b) {
+    b.addEventListener("click", function () { showTab(b.getAttribute("data-tab")); });
+  });
+
+  // ---------- Inicio ----------
+  loadPrefs();
+  loadExtra();
+  drawDial();
+  refresh(0);
+  if (st.dist > 0) say("Viaje anterior recuperado. Toca Iniciar para continuar o Guardar viaje para terminarlo.", "warn");
+  else if (!window.isSecureContext && location.protocol !== "file:" && !isNative()) say("Esta página no usa HTTPS, así que el GPS no funcionará.", "bad");
+})();
+</script>
+</body>
+</html>
